@@ -47,6 +47,7 @@ p { line-height: 1.6; }
 .notice.demo { color: #78511b; background: #fff8e9; border-color: #ead5aa; }
 .readiness { margin-bottom: var(--ui-space-2); color: #644107; background: #fff6d9; border-color: #e4bc58; }
 .readiness strong { display: block; font-size: 14px; }
+.readiness .btn { margin-top: var(--ui-space-2); }
 .readiness ul { display: flex; flex-wrap: wrap; gap: var(--ui-space-1) var(--ui-space-3); list-style: none; margin: 6px 0 0; padding: 0; }
 .readiness small { color: #644107; font-size: 11px; }
 .readiness li[data-state="Verified"] small { color: #186035; font-weight: 700; }

@@ -49,6 +49,27 @@ const selectParameter=bindTabs($('parameterTabs'),{onSelect:tab=>{
   if(tab.id!=='parameter-motor')leaveMotor();
 }});
 const selectTab=setupTabs({onSelect:tab=>{if(tab.id!=='tab-parameters')leaveMotor();}});
+$('readinessJump').addEventListener('click',event=>{
+  const step=Number(event.currentTarget.dataset.step);
+  if (step===0) {
+    if (recoveryMode) {
+      selectTab('firmware');
+      $('panel-firmware').focus();
+    } else {
+      $(navigator.serial?'connect':'connectBle').focus();
+    }
+    return;
+  }
+  if (step===1) {
+    selectTab('monitor');
+    ($('stream').disabled?$('panel-monitor'):$('stream')).focus();
+    return;
+  }
+  const parameter=step===2?'imu':'motor';
+  selectTab('parameters');
+  selectParameter($(`parameter-${parameter}`));
+  $(`parameter-panel-${parameter}`).focus();
+});
 const backup=new ParameterBackup(settings.client,bytes=>link.send(bytes),{canExport:()=>connected&&flightIdentified&&!recoveryMode});
 const firmware=new FirmwarePanel({report:messageNotice,changed:busy=>{maintenanceBusy=busy;updateControls();},release:async()=>{
   if(settings.busy||connecting||closing)throw new Error('Wait for the connection or parameter operation to finish.');

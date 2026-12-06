@@ -13,15 +13,22 @@ export function validMotorLayout(layout) {
 export function renderReadiness(checks,wireless) {
   const count = checks.filter(Boolean).length;
   const next = checks.indexOf(false);
+  const banner = document.getElementById('flightReadiness');
+  banner.hidden = next === -1;
+  if (banner.hidden) return;
   const steps = ['Connect to Flight.', 'Start the live IMU stream.',
     wireless?'Connect via USB to verify the active gyro profile.':'Calibrate and verify the active gyro profile.',
     wireless?'Connect via USB to verify the stored motor layout.':'Save all four motor positions and their observed directions.'];
-  const message = count===checks.length ? 'Setup verified. This firmware keeps arming disabled.'
-    : steps[next];
   const status = document.getElementById('readinessText');
-  const summary = `${count}/${checks.length} setup checks · ${message}`;
+  const summary = `${count}/${checks.length} setup checks · ${steps[next]}`;
   if (status.textContent!==summary) status.textContent=summary;
-  document.querySelectorAll('#flightReadiness li').forEach((step,i)=>{
+  const jump = document.getElementById('readinessJump');
+  const label = ['Go to connection','Go to IMU stream','Open IMU calib','Open Motor calib'][next];
+  if (jump.textContent!==label) {
+    jump.textContent=label;
+    jump.dataset.step=String(next);
+  }
+  banner.querySelectorAll('li').forEach((step,i)=>{
     const state=checks[i]?'Verified':'Pending';
     if (step.dataset.state!==state) {
       step.dataset.state=state;

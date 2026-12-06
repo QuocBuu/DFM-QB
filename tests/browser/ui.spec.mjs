@@ -56,6 +56,35 @@ test('nested tabs preserve main page and keyboard navigation', async ({page}) =>
   await expect(page.locator('#installFirmware')).toBeDisabled();
   await page.locator('#region-nvs').click();await expect(page.locator('[data-region-write="nvs"]')).toBeDisabled();
 });
+test('readiness shortcut opens the next setup tab and hides at four verified checks', async ({page}) => {
+  await page.goto('/');
+  await expect(page.locator('#connect')).toContainText('↔ Connect USB / UART');
+  const jump=page.locator('#readinessJump');
+  for (const [checks,label,panel] of [
+    [[true,false,false,false],'Go to IMU stream','#panel-monitor'],
+    [[true,true,false,false],'Open IMU calib','#parameter-panel-imu'],
+    [[true,true,true,false],'Open Motor calib','#parameter-panel-motor']
+  ]) {
+    await page.evaluate(async checks=>{
+      const {renderReadiness}=await import('./readiness.js');
+      renderReadiness(checks,false);
+      // Trigger the shortcut in the same task before live status is refreshed.
+      const button=document.getElementById('readinessJump');
+      window.jumpLabel=button.textContent;
+      button.click();
+      window.jumpTarget=document.activeElement.id;
+    },checks);
+    expect(await page.evaluate(()=>window.jumpLabel)).toBe(label);
+    await expect(page.locator(panel)).toBeVisible();
+    expect(await page.evaluate(()=>window.jumpTarget)).toBe(panel.slice(1));
+  }
+  expect(await page.evaluate(async()=>{
+    const {renderReadiness}=await import('./readiness.js');
+    renderReadiness([true,true,true,true],false);
+    return document.getElementById('flightReadiness').hidden;
+  })).toBe(true);
+  await expect(jump).toBeVisible();
+});
 test('bounded log retains reading position and renders device text literally', async ({page}) => {
   await open(page);await page.locator('#tab-log').click();
   await page.evaluate(async()=>{
