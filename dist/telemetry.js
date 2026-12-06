@@ -95,12 +95,20 @@ export function gyroBias(samples) {
   return mean;
 }
 
+const isLevel = ([x,y,z]) => z > Math.hypot(x,y,z)*Math.cos(8*Math.PI/180);
+
+export function detectImuFlip(samples) {
+  if (!samples.length) throw new Error('No IMU samples.');
+  const flipped = samples[0].accel[2]<0;
+  if (!samples.every(({accel:[x,y,z]})=>isLevel([x,y,flipped?-z:z]))) {
+    throw new Error('Place the frame level and upright, then calibrate again.');
+  }
+  return flipped;
+}
+
 export function calibrationPose(samples,mount) {
   const recent = samples.slice(-10);
-  const level = sample => {
-    const accel = rotate(mount,sample.accel);
-    return accel[2] > Math.hypot(...accel)*Math.cos(8*Math.PI/180);
-  };
+  const level = sample => isLevel(rotate(mount,sample.accel));
   if (recent.length && !level(recent.at(-1))) return 'tilted';
   if (recent.length < 10 || !recent.every(level) ||
     recent.some((sample,i)=>i>0 && sample.n !== ((recent[i-1].n+1)>>>0))) return 'hold';

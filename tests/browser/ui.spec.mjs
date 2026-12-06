@@ -85,6 +85,21 @@ test('readiness shortcut opens the next setup tab and hides at four verified che
   })).toBe(true);
   await expect(jump).toBeVisible();
 });
+test('IMU diagrams follow all four rotations and inverted mounting', async ({page}) => {
+  await page.goto('/');
+  await expect(page.locator('#connect')).toContainText('↔ Connect USB / UART');
+  await page.locator('#tab-parameters').click();
+  for (const flipped of [false,true]) {
+    await page.locator('#flipped').setChecked(flipped);
+    for (const [rotation,heading] of [[0,'nose'],[90,'left side'],[180,'tail'],[270,'right side']]) {
+      await page.locator('#mount').selectOption(String(rotation));
+      await expect(page.locator('#mountHeading')).toContainText(heading);
+      await expect(page.locator('#mountTop')).toHaveAttribute('transform',`translate(80 45) rotate(${-rotation})`);
+      await expect(page.locator('#mountFace')).toContainText(flipped?'down':'up');
+      await expect(page.locator('#mountSide')).toHaveAttribute('transform',flipped?'translate(0 90) scale(1 -1)':'');
+    }
+  }
+});
 test('bounded log retains reading position and renders device text literally', async ({page}) => {
   await open(page);await page.locator('#tab-log').click();
   await page.evaluate(async()=>{

@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeBleImu } from '../dist/ble-imu.js';
-import { calibrationPose, fromEuler } from '../dist/telemetry.js';
+import { calibrationPose, detectImuFlip, fromEuler } from '../dist/telemetry.js';
 import { validMotorLayout } from '../dist/readiness.js';
+import {fitAccel} from '../dist/accel-calib.js';
 
 test('BLE IMU preserves sequence and signed fixed-point units', () => {
   const value = new DataView(new ArrayBuffer(20));
@@ -37,4 +38,18 @@ test('readiness requires four unique corners with matching rotations on each dia
   assert.equal(validMotorLayout([1,1,7,4]),false);
   assert.equal(validMotorLayout([1,2,7,8]),false);
   assert.equal(validMotorLayout(null),false);
+});
+
+test('capture detects both IMU faces and rejects tilted or mixed samples', () => {
+  const samples = (z) => Array.from({length:30},()=>({accel:[.05,-.03,z]}));
+  assert.equal(detectImuFlip(samples(-.99)),true);
+  assert.equal(detectImuFlip(samples(.99)),false);
+  assert.throws(()=>detectImuFlip([{accel:[.5,0,.86]}]),/level/);
+  assert.throws(()=>detectImuFlip([...samples(.99),...samples(-.99)]),/level/);
+});
+
+test('six-face fit estimates bias and per-axis gain from opposite faces', () => {
+  const faces = [-.93,1.07,-.98,.98,-1.05,.95].map((value,i)=>({axis:i>>1,value}));
+  assert.deepEqual(fitAccel(faces),{bias:[70,0,-50],scale:[1000000,1020408,1000000]});
+  assert.throws(()=>fitAccel(faces.slice(1)),/six opposite faces/);
 });

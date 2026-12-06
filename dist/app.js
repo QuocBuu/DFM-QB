@@ -1,7 +1,7 @@
 import {hydrateIcons,LogView,bindTabs} from './ui.js';
 import {setupFlashMap} from './flash-ui.js';
 import {ParameterBackup,FirmwarePanel,setupTabs,download} from './maintenance.js';
-import { Attitude,fromEuler,rotate,inverse,euler,calibrationPose } from './telemetry.js';
+import { Attitude,fromEuler,rotate,inverse,euler,calibrationPose,detectImuFlip } from './telemetry.js';
 import { COMMAND,parseDeviceLine } from './protocol.js';
 import {MotorTest} from './motor.js';
 import {MotorSettings} from './motor-settings.js';
@@ -10,6 +10,7 @@ import { BleImuLink } from './ble-imu.js';
 import { ImuSettings } from './data-ui.js';
 import { chart } from './charts.js';
 import { renderReadiness,validMotorLayout } from './readiness.js';
+import { AccelCalibration } from './accel-calib.js';
 const $=id=>document.getElementById(id);
 hydrateIcons();
 setupFlashMap();
@@ -41,14 +42,31 @@ const motor=new MotorTest(bytes=>link.send(bytes),updateControls);
 const settings=new ImuSettings({send:bytes=>link.send(bytes),changed:updateControls,report:(text,error)=>messageNotice(text,error?'error':''),apply:p=>{
   attitude.bias=p?p.bias.map(x=>x/1000):[0,0,0];
   $('mount').value=String(p?p.turns*90:0);$('flipped').checked=p?.flipped??false;
-  attitude.setMount(Number($('mount').value),$('flipped').checked);history=[];
+  applyMount();
 }});
 const motorSettings=new MotorSettings({send:bytes=>link.send(bytes),stop:()=>settings.client.exchange(0,'q',true),run:fn=>settings.run(fn),changed:updateControls});
 const selectParameter=bindTabs($('parameterTabs'),{onSelect:tab=>{
   $('parameterSelection').textContent=tab.id==='parameter-motor'?'Motor calib':'IMU calib';
   if(tab.id!=='parameter-motor')leaveMotor();
+  if(tab.id==='parameter-imu')queueMicrotask(requestVisibleImu);
 }});
-const selectTab=setupTabs({onSelect:tab=>{if(tab.id!=='tab-parameters')leaveMotor();}});
+const selectTab=setupTabs({onSelect:tab=>{
+  if(tab.id!=='tab-parameters')leaveMotor();
+  else queueMicrotask(requestVisibleImu);
+}});
+const accelWizard=new AccelCalibration(()=>void ensureImu(),calibration=>settings.run(async()=>{
+  $('accelSaveStatus').textContent='Saving accelerometer calibration…';
+  try {
+    await settings.client.saveAccel(calibration);
+    $('accelSaveStatus').textContent='Saved and read back from Flight.';
+  } catch(error) {
+    $('accelSaveStatus').textContent=error.message;
+    throw error;
+  }
+}).then(requestVisibleImu));
+$('accelPanel').addEventListener('toggle',()=>{
+  if ($('accelPanel').open) requestVisibleImu();
+});
 $('readinessJump').addEventListener('click',event=>{
   const step=Number(event.currentTarget.dataset.step);
   if (step===0) {
@@ -112,6 +130,13 @@ function updatePose() {
 }
 function updateControls(){
   updatePose();
+  if ($('accelPanel').open) {
+    const now=performance.now();
+    const live=(connected||bleConnected)&&streaming&&!settings.busy&&now-lastSampleAt<450;
+    const samples=live?history.slice(-30).filter(sample=>now-sample.at<3900):[];
+    accelWizard.update(samples,attitude.mount,connected&&settings.client.known&&
+      !settings.busy&&!motor.busy&&!maintenanceBusy&&!calibration&&!closing);
+  }
   const motorBlocked=maintenanceBusy||recoveryMode||!connected||connecting||closing||settings.busy||!!calibration;
   $('motorStart').disabled=motorBlocked||motor.busy;
   $('motorStop').disabled=!connected||closing||settings.busy||maintenanceBusy;
@@ -140,7 +165,8 @@ function updateControls(){
     flight&&settings.client.known&&settings.client.applied&&!!settings.client.profile&&!settings.dirty,
     flight&&motorSettings.client.known&&!motorSettings.dirty&&validMotorLayout(motorSettings.saved)],bleConnected);
   $('zero').disabled=!fresh||(!streaming&&!demo);
-  $('calibrate').disabled=!(connected||bleConnected)||!streaming||!!calibration||!fresh||settings.busy||bleBusy;
+  $('calibrate').disabled=!(connected||bleConnected)||!!calibration||settings.busy||bleBusy||
+    maintenanceBusy||motor.busy||recoveryMode||connecting||closing;
   $('mount').disabled=!!calibration||settings.busy;$('flipped').disabled=!!calibration||settings.busy;
   const badge=$('connectionBadge');badge.className=`status ${demo?'demo':connected||bleConnected?'live':''}`;
   badge.innerHTML=`<i></i>${demo?'SIMULATED DATA':bleConnected?'BLE CONNECTED':connected?'CONNECTED':'DISCONNECTED'}`;
@@ -177,10 +203,12 @@ function accept(sample,simulated){
     if(calibration.length&&sample.n!==((calibration.at(-1).n+1)>>>0)){calibration=null;$('calibrationStatus').textContent='Samples were missed; keep the board still and calibrate again.';updateControls();return;}
     calibration.push(sample);$('calibrationStatus').textContent=`Keep the board still… ${calibration.length}/30 samples`;
     if(calibration.length>=30){try{
-      attitude.bias=settings.measured(calibration);attitude.reset();history=[];
+      const flipped=detectImuFlip(calibration);
+      attitude.bias=settings.measured(calibration);
+      $('flipped').checked=flipped;applyMount();
       measuredOverBle=bleConnected;
       if (bleConnected) settings.status('Measurement ready. Reconnect this board by USB to save it.');
-      $('calibrationStatus').textContent=bleConnected?'Gyro bias measured via BLE.':'Gyro bias compensated; ready to save to the board.';
+      $('calibrationStatus').textContent=`Gyro measured · ${flipped?'upside-down':'upright'} IMU detected.`;
       log(`SYS · Gyro bias [dps]: ${attitude.bias.map(v=>v.toFixed(3)).join(', ')}`);
     }catch(error){$('calibrationStatus').textContent=error.message;}calibration=null;}
   }
@@ -197,6 +225,19 @@ async function begin(){
   calibration=null;gotStop=false;attitude.reset();history=[];
   await link.send(COMMAND.imuStart);streaming=true;pendingStart=performance.now();
   messageNotice('Live IMU data · Rotate the board to inspect attitude.');updateControls();
+}
+let imuRequest;
+async function ensureImu() {
+  if (imuRequest) return imuRequest;
+  if (streaming||(!(connected||bleConnected))||settings.busy||motor.busy||
+      maintenanceBusy||recoveryMode||closing||connecting||bleBusy)return;
+  imuRequest=(bleConnected?streamBle(true):begin())
+    .catch(error=>messageNotice(error.message,'error'))
+    .finally(()=>{imuRequest=null;});
+  await imuRequest;
+}
+function requestVisibleImu() {
+  if (!$('panel-parameters').hidden&&!$('parameter-panel-imu').hidden) void ensureImu();
 }
 async function stop(){if(settings.busy)return;await link.send(COMMAND.imuStop);streaming=false;pendingStart=0;calibration=null;messageNotice('Streaming stopped. Showing the last sample; click Start streaming to resume.');updateControls();}
 function endDemo(){clearInterval(demoTimer);demoTimer=null;demo=false;streaming=false;clearSession();clearValues();view?.setQuaternion([0,0,0,1]);messageNotice('Connect the board via USB / UART to begin.');updateControls();}
@@ -269,8 +310,21 @@ $('demo').addEventListener('click',()=>{
   },100);updateControls();
 });
 $('zero').addEventListener('click',()=>{attitude.zero();history=[];if(lastSample)showSample(lastSample,euler(attitude.display));log('SYS · Current attitude set as the 0° reference.');});
-$('calibrate').addEventListener('click',()=>{calibration=[];$('calibrationStatus').textContent='Keep the board still… 0/30 samples';updateControls();});
-function mountChanged(){settings.edited();attitude.setMount(Number($('mount').value),$('flipped').checked);history=[];updatePose();log('SYS · IMU mounting orientation changed; attitude reference reset.');}
+$('calibrate').addEventListener('click',async()=>{
+  await ensureImu();
+  if (!streaming||settings.busy||motor.busy||calibration)return;
+  calibration=[];$('calibrationStatus').textContent='Keep the board still… 0/30 samples';updateControls();
+});
+function applyMount() {
+  const yaw=Number($('mount').value),flipped=$('flipped').checked;
+  attitude.setMount(yaw,flipped);history=[];
+  const heading=['the nose','the left side','the tail','the right side'][yaw/90];
+  $('mountTop').setAttribute('transform',`translate(80 45) rotate(${-yaw})`);
+  $('mountSide').setAttribute('transform',flipped?'translate(0 90) scale(1 -1)':'');
+  $('mountHeading').textContent=`Top view · IMU +X points toward ${heading}`;
+  $('mountFace').textContent=`Side view · IMU +Z ${flipped?'down':'up'} · frame upright`;
+}
+function mountChanged(){settings.edited();applyMount();updatePose();log('SYS · IMU mounting orientation changed; attitude reference reset.');}
 $('mount').addEventListener('change',mountChanged);$('flipped').addEventListener('change',mountChanged);
 for(const button of document.querySelectorAll('[data-view]'))button.addEventListener('click',()=>{view?.setView(button.dataset.view);document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('selected',b===button));});
 $('clear').addEventListener('click',()=>serialLog.clear());
@@ -321,4 +375,4 @@ function frame(now){
     lastChart=now;updateControls();
   }
 }
-updateControls();requestAnimationFrame(frame);
+applyMount();updateControls();requestAnimationFrame(frame);

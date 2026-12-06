@@ -148,7 +148,7 @@ Chỉ một chương trình được mở cổng tại một thời điểm. Fir
 - `dist/serial.js`: Web Serial, lifecycle và lệnh `i`/`q`.
 - `dist/drone.js`: mô hình 3D vẽ bằng Canvas 2D, góc nhìn/zoom và hệ tọa độ.
 - `dist/app.js`, `charts.js`: UI và đồ thị 30 giây; buffer/log giới hạn dung lượng.
-- Không có thư viện 3D, font ngoài hoặc CDN; CSS framework được lưu local. Tổng `dist/` có giới hạn 176 KiB trong CI, gồm Bootstrap subset, client BLE IMU và minh họa tư thế.
+- Không có thư viện 3D, font ngoài hoặc CDN; CSS framework được lưu local. Tổng `dist/` có giới hạn 188 KiB trong CI, gồm Bootstrap subset, BLE IMU và hướng dẫn sáu mặt.
 - Canvas chỉ vẽ khi tư thế/góc nhìn/kích thước thay đổi; đồ thị chỉ vẽ khi mở.
 - `.github/workflows/pages.yml`: tests trên PR, tests + deploy khi push `main`.
 

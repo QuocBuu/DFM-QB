@@ -102,6 +102,17 @@ BLE được bỏ qua khi USB đang stream, motor test hoặc PID preview đang 
 Ngắt kết nối xóa đăng ký. Đo BLE chỉ tạo bản nháp trên web. Ghi profile và
 reboot tiếp tục theo DATA1 qua USB.
 
+### Accelerometer sáu mặt
+
+`@DATA1 … ACCGET - …` đọc record accelerometer hoặc trả payload rỗng khi chưa
+lưu. `ACCSET` nhận 26 byte little-endian gồm `version:u8=1, address:u8,
+bias_mg:i32[3], scale_ppm:u32[3]`. Dùng phiên bản Flight hỗ trợ cả hai lệnh.
+Stop barrier, CRC của DATA1 và xác minh readback giữ nguyên. Chỉ ghi qua USB.
+Flight kiểm tra địa chỉ IMU, giới hạn bias/scale, và khóa guard trước khi lưu
+`flight_data/accel_v1`. Record áp dụng sau khi ghi và đọc lại thành công.
+PID preview áp dụng bias và gain trên trục cảm biến trước biến đổi hướng lắp.
+Các stream chẩn đoán dùng mẫu thô để có thể hiệu chuẩn lại.
+
 ## 3. Vùng settings và quyền ghi
 
 | Vùng logic | Nơi giữ | Quyền của web/config import |

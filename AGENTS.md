@@ -53,6 +53,6 @@ read `docs/PROTOCOL.md` before changing device commands. Parent firmware safety 
 - Check 320/390/768/1440px, selected + hover/focus readability (4.5:1), long logs,
   tab keyboard behavior, demo, and guarded updater interactions. Review screenshots too.
 - Runtime assets stay local and relative for GitHub Pages subpaths. Total `dist/` budget:
-  176 KiB uncompressed, including framework CSS/license. Raise only with a documented reason.
+  188 KiB uncompressed, including framework CSS/license. Raise only with a documented reason.
 - Do not change protocol fixtures or relax safety tests to make UI work. Keep diagnostics
   usable offline and distinguish prepared/download-requested/verified from a working device.

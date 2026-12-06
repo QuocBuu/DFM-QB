@@ -10,6 +10,22 @@ function reply(id,bytes=new Uint8Array(),status='OK') {
   const s=`@DATA1 ${id} ${status} ${bytes.length?hex(bytes):'-'}`;
   return `${s} ${crc32(new TextEncoder().encode(s)).toString(16).padStart(8,'0')}`;
 }
+test('accelerometer save stops streaming and verifies the separately stored record',async()=>{
+  const sent=[];
+  let stored=new Uint8Array();
+  const client=new DataClient(async wire=>{
+    if(wire==='q'){sent.push('q');client.onLine('IMU STOP');return;}
+    const [,id,op,bytes]=wire.trim().split(' ');
+    sent.push(op);
+    if(op==='ACCSET')stored=Uint8Array.from(Buffer.from(bytes,'hex'));
+    client.onLine(reply(id,stored));
+  },{timeout:25});
+  client.known=true;client.info={address:0x69};
+  await client.saveAccel({bias:[-20,0,50],scale:[1000000,1020000,1000000]});
+  assert.deepEqual(sent,['q','ACCGET','ACCSET','ACCGET']);
+  assert.equal(stored.length,26);
+  assert.equal(new DataView(stored.buffer).getInt32(2,true),-20);
+});
 function device(options={}) {
   let stored=null,active=null,writes=0,setRequests=0,boot=10;
   const sent=[];

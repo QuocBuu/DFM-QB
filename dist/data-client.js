@@ -3,6 +3,7 @@ import { crc32 } from './config-wire.js';
 import { PROFILE } from './profile-contract.js';
 const O = PROFILE.offsets, L = PROFILE.limits;
 export const DATA_SIZE = PROFILE.size;
+const ACCEL_SIZE = 26;
 const text = new TextEncoder();
 const replyPattern = new RegExp(String.raw`^(@${PROFILE.transport} ([0-9a-f]{8}) (OK|ERR) (-|[0-9a-f]+)) ([0-9a-f]{8})(?:\r?\n)?$`);
 const hex = bytes => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
@@ -10,8 +11,9 @@ const unhex = s => Uint8Array.from(s.match(/../g) ?? [], v => parseInt(v, 16));
 const u32 = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
 const equal = (a,b) => a.length === b.length && a.every((v,i) => v === b[i]);
 export function dataFrame(id, op, bytes = new Uint8Array()) {
-  if (!u32(id) || !['INFO','GET','ACTIVE','SET','REBOOT'].includes(op) || !(bytes instanceof Uint8Array)
-      || (bytes.length !== (op === 'SET' ? DATA_SIZE : op === 'REBOOT' ? 8 : 0))) throw new Error('Invalid DATA1 request');
+  if (!u32(id) || !['INFO','GET','ACTIVE','SET','REBOOT','ACCGET','ACCSET'].includes(op)
+      || !(bytes instanceof Uint8Array)
+      || bytes.length !== ({SET:DATA_SIZE,REBOOT:8,ACCSET:ACCEL_SIZE}[op]??0)) throw new Error('Invalid DATA1 request');
   const body = `@${PROFILE.transport} ${id.toString(16).padStart(8,'0')} ${op} ${bytes.length ? hex(bytes) : '-'}`;
   return `${body} ${crc32(text.encode(body)).toString(16).padStart(8,'0')}\n`;
 }
@@ -92,6 +94,23 @@ export class DataClient {
     if(this.busy)throw new Error('A data transaction is in progress.');
     this.busy=true;
     try{return await action();}finally{this.busy=false;}
+  }
+
+  async saveAccel({bias,scale}) {
+    return this.exclusive(async()=>{
+      if (!this.known||!this.info) throw new Error('Reconnect the Flight board by USB first.');
+      const epoch=this.epoch;
+      const bytes=new Uint8Array(ACCEL_SIZE), view=new DataView(bytes.buffer);
+      bytes.set([1,this.info.address]);
+      bias.forEach((value,i)=>view.setInt32(2+4*i,value,true));
+      scale.forEach((value,i)=>view.setUint32(14+4*i,value,true));
+      await this.exchange(0,'q',true);
+      const current=await this.request('ACCGET');
+      if (epoch!==this.epoch) throw new Error('The connection changed. Reconnect before saving.');
+      if (!equal(current,bytes)) await this.request('ACCSET',bytes,1);
+      const stored=await this.request('ACCGET');
+      if (!equal(stored,bytes)) throw new Error('Accelerometer readback did not match.');
+    });
   }
   decodeInfo(info) {
     if(info.length!==12 || info[0]!==PROFILE.schema || info[1]!==DATA_SIZE || info[2]!==PROFILE.kind

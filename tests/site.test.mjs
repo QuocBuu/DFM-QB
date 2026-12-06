@@ -10,7 +10,7 @@ async function files(dir) {
   return (await Promise.all(entries.map(e => e.isDirectory()
     ? files(path.join(dir, e.name)) : path.join(dir, e.name)))).flat();
 }
-test('static payload stays below 176 KiB with no remote runtime assets', async () => {
+test('static payload stays below 188 KiB with no remote runtime assets', async () => {
   const all = await files(root);
   let bytes = 0;
   for (const file of all) {
@@ -19,7 +19,7 @@ test('static payload stays below 176 KiB with no remote runtime assets', async (
     const source = await readFile(file, 'utf8');
     assert.doesNotMatch(source, /(?:https?:)?\/\/[^\s'"<>]+\.(?:js|css|woff2?)(?:[?'"\s]|$)/);
   }
-  assert.ok(bytes < 176 * 1024, `dist is ${bytes} bytes; budget is 176 KiB`);
+  assert.ok(bytes < 188 * 1024, `dist is ${bytes} bytes; budget is 188 KiB`);
 });
 
 test('HTML and module asset links resolve under a GitHub Pages project subpath', async () => {
