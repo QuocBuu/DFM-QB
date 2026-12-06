@@ -35,12 +35,14 @@ for (const viewport of [{width:1440,height:900},{width:768,height:1024},{width:3
   });
 }
 test('nested tabs preserve main page and keyboard navigation', async ({page}) => {
-  await open(page);await page.locator('#tab-firmware').click();
+  await open(page);
+  const connectLabel=await page.locator('#connect').textContent();
+  await page.locator('#tab-firmware').click();
   await page.locator('#region-nvs').click();
   await expect(page.locator('#region-panel-nvs')).toBeVisible();
   await expect(page.locator('#panel-firmware')).toBeVisible();
   await expect(page.locator('#tab-firmware')).toHaveAttribute('aria-selected','true');
-  await expect(page.locator('#connect')).toContainText('Disconnect');
+  await expect(page.locator('#connect')).toHaveText(connectLabel);
   await page.locator('#region-nvs').press('ArrowDown');
   await expect(page.locator('#region-otadata')).toBeFocused();
   await expect(page.locator('#region-panel-otadata')).toBeVisible();

@@ -1,13 +1,15 @@
 import {hydrateIcons,LogView,bindTabs} from './ui.js';
 import {setupFlashMap} from './flash-ui.js';
 import {ParameterBackup,FirmwarePanel,setupTabs,download} from './maintenance.js';
-import { Attitude,fromEuler,rotate,inverse,euler } from './telemetry.js';
+import { Attitude,fromEuler,rotate,inverse,euler,calibrationPose } from './telemetry.js';
 import { COMMAND,parseDeviceLine } from './protocol.js';
 import {MotorTest} from './motor.js';
 import {MotorSettings} from './motor-settings.js';
 import { SerialLink } from './serial.js';
+import { BleImuLink } from './ble-imu.js';
 import { ImuSettings } from './data-ui.js';
 import { chart } from './charts.js';
+import { renderReadiness,validMotorLayout } from './readiness.js';
 const $=id=>document.getElementById(id);
 hydrateIcons();
 setupFlashMap();
@@ -19,6 +21,18 @@ catch(error){$('viewportHint').innerHTML='<span>3D INITIALIZATION FAILED</span><
 let recoveryMode=false,flightIdentified=false,maintenanceBusy=false;
 let connected=false,connecting=false,streaming=false,demo=false,closing=false,lastSampleAt=0,lastSample=null,history=[],total=0,calibration=null,pendingStart=0,gotStop=false;
 let demoTimer=null,demoN=0,demoStart=0;
+let bleConnected=false,bleBusy=false,bleMeasurement=null,measuredOverBle=false;
+const ble=new BleImuLink(sample=>{
+  if (!bleConnected||!streaming)return;
+  if (sample) {
+    pendingStart=0;
+    accept(sample,false);
+  } else {
+    calibration=null;lastSampleAt=0;history=[];
+    messageNotice('BLE IMU unavailable. Check the sensor and wait for new samples.','error');
+    updateControls();
+  }
+},()=>endBle('Bluetooth connection lost.'));
 const link=new SerialLink(onLine,message=>{
   motor.disconnect();motorSettings.disconnect();backup.disconnect();settings.disconnect();connected=false;streaming=false;connecting=false;calibration=null;pendingStart=0;
   messageNotice(`Connection lost. ${message} Plug the board back in and click Connect USB / UART.`, 'error');log(`SYS · ${message}`);updateControls();
@@ -56,7 +70,27 @@ function log(line){serialLog.append(`${new Date().toLocaleTimeString('en-US')}  
 $('infoImu').addEventListener('click',()=>selectTab('log'));
 function clearData(){attitude.reset();history=[];total=0;lastSampleAt=0;lastSample=null;calibration=null;pendingStart=0;gotStop=false;$('calibrationStatus').textContent='Keep the board still for 3 seconds.';}
 function clearSession(){clearData();attitude.bias=[0,0,0];}
+const poseMessages = {
+  offline:'Connect via BLE or USB / UART to check the pose.',
+  waiting:'Start streaming to check the pose.',
+  stale:'Waiting for fresh IMU samples.',
+  tilted:'Lay the drone flat, top side up.',
+  hold:'Hold still while the pose is checked.',
+  moving:'Keep the drone and USB cable still.',
+  ready:'Level and still. Ready to measure gyro bias.'
+};
+function updatePose() {
+  const now=performance.now();
+  const live=streaming&&!closing&&!recoveryMode&&!settings.busy&&lastSampleAt>0&&now-lastSampleAt<450;
+  const recent=history.slice(-10).filter(sample=>now-sample.at<1450);
+  const state=!(connected||bleConnected)?'offline':!live?(streaming?'stale':'waiting'):calibrationPose(recent,attitude.mount);
+  if ($('poseGuide').dataset.state===state)return;
+  $('poseGuide').dataset.state=state;
+  $('poseGuide').dataset.ready=String(state==='ready');
+  $('poseStatus').textContent=poseMessages[state];
+}
 function updateControls(){
+  updatePose();
   const motorBlocked=maintenanceBusy||recoveryMode||!connected||connecting||closing||settings.busy||!!calibration;
   $('motorStart').disabled=motorBlocked||motor.busy;
   $('motorStop').disabled=!connected||closing||settings.busy||maintenanceBusy;
@@ -69,20 +103,28 @@ function updateControls(){
   $('backupParameters').disabled=recoveryMode||!flightIdentified||maintenanceBusy||motor.busy||!connected||settings.busy||!!calibration||closing||connecting;
   $('enterRecovery').disabled=maintenanceBusy||motor.busy||!connected||settings.busy||closing||connecting;
   settings.measuring=!!calibration||maintenanceBusy||motor.busy;settings.render();
-  $('connect').disabled=maintenanceBusy||connecting||closing||settings.busy;
+  $('useBleMeasurement').hidden=!bleMeasurement||!connected||!settings.client.known;
+  $('useBleMeasurement').disabled=settings.busy||!!calibration||settings.dirty;
+  $('connectBle').disabled=maintenanceBusy||connected||connecting||closing||bleBusy;
+  $('connectBle').textContent=bleConnected?'Disconnect BLE':'Connect BLE';
+  $('connect').disabled=maintenanceBusy||connecting||closing||settings.busy||bleConnected||bleBusy;
   $('connect').innerHTML=connecting?'Connecting…':closing?'Disconnecting…':connected?'↔ Disconnect':'↔ Connect USB / UART';
-  $('demo').disabled=maintenanceBusy||connected||connecting||closing;
+  $('demo').disabled=maintenanceBusy||connected||connecting||closing||bleConnected||bleBusy;
   $('demo').innerHTML=demo?'■ Stop demo':'▷ Try demo';
-  $('stream').disabled=maintenanceBusy||motor.busy||recoveryMode||!connected||connecting||closing||settings.busy;
+  $('stream').disabled=maintenanceBusy||motor.busy||recoveryMode||!(connected||bleConnected)||connecting||closing||settings.busy||bleBusy;
   $('stream').innerHTML=streaming?'Ⅱ Stop streaming':'▶ Start streaming';
   const fresh=lastSampleAt>0&&performance.now()-lastSampleAt<1500;
+  const flight=bleConnected||(connected&&flightIdentified&&!recoveryMode&&!closing);
+  renderReadiness([flight,flight&&streaming&&fresh,
+    flight&&settings.client.known&&settings.client.applied&&!!settings.client.profile&&!settings.dirty,
+    flight&&motorSettings.client.known&&!motorSettings.dirty&&validMotorLayout(motorSettings.saved)],bleConnected);
   $('zero').disabled=!fresh||(!streaming&&!demo);
-  $('calibrate').disabled=!connected||!streaming||!!calibration||!fresh||settings.busy;
+  $('calibrate').disabled=!(connected||bleConnected)||!streaming||!!calibration||!fresh||settings.busy||bleBusy;
   $('mount').disabled=!!calibration||settings.busy;$('flipped').disabled=!!calibration||settings.busy;
-  const badge=$('connectionBadge');badge.className=`status ${demo?'demo':connected?'live':''}`;
-  badge.innerHTML=`<i></i>${demo?'SIMULATED DATA':connected?'CONNECTED':'DISCONNECTED'}`;
-  $('source').textContent=demo?'DEMO / SIMULATED':connected?(streaming?(fresh?'LIVE / USB SERIAL':'WAITING FOR DATA'):'PAUSED'):'OFFLINE';
-  $('source').className=`source ${demo?'demo':connected&&streaming&&fresh?'live':''}`;
+  const badge=$('connectionBadge');badge.className=`status ${demo?'demo':connected||bleConnected?'live':''}`;
+  badge.innerHTML=`<i></i>${demo?'SIMULATED DATA':bleConnected?'BLE CONNECTED':connected?'CONNECTED':'DISCONNECTED'}`;
+  $('source').textContent=demo?'DEMO / SIMULATED':connected||bleConnected?(streaming?(fresh?(bleConnected?'LIVE / BLE':'LIVE / USB SERIAL'):'WAITING FOR DATA'):'PAUSED'):'OFFLINE';
+  $('source').className=`source ${demo?'demo':(connected||bleConnected)&&streaming&&fresh?'live':''}`;
   $('dataDot').className=fresh&&(demo||streaming)?'live':'';
   document.body.classList.toggle('demo-mode',demo);
   if(view){$('viewportHint').classList.toggle('hidden',fresh&&(streaming||demo));if(!fresh||(!streaming&&!demo))$('viewportHint').innerHTML=`<span>${streaming?'NO NEW DATA':connected?'PAUSED':'WAITING FOR BOARD'}</span><small>${lastSample?'Showing the last recorded attitude':'Connect to see live movement'}</small>`;}
@@ -108,12 +150,18 @@ function accept(sample,simulated){
   lastSampleAt=now;lastSample=sample;total++;
   if(!simulated && $('notice').classList.contains('error')) messageNotice('IMU data reception has resumed.');
   const angles=euler(attitude.display);
-  history.push({at:now,accel:sample.accel,gyro:sample.gyro,angles:[angles.roll,angles.pitch,angles.yaw]});
+  history.push({at:now,n:sample.n,accel:sample.accel,gyro:sample.gyro,angles:[angles.roll,angles.pitch,angles.yaw]});
   while(history.length>400||history[0]?.at<now-31000)history.shift();
   if(calibration&&!simulated){
-    if(calibration.length&&sample.n!==calibration.at(-1).n+1){calibration=null;$('calibrationStatus').textContent='Samples were missed; keep the board still and calibrate again.';updateControls();return;}
+    if(calibration.length&&sample.n!==((calibration.at(-1).n+1)>>>0)){calibration=null;$('calibrationStatus').textContent='Samples were missed; keep the board still and calibrate again.';updateControls();return;}
     calibration.push(sample);$('calibrationStatus').textContent=`Keep the board still… ${calibration.length}/30 samples`;
-    if(calibration.length>=30){try{attitude.bias=settings.measured(calibration);attitude.reset();history=[];$('calibrationStatus').textContent='Gyro bias compensated; ready to save to the board.';log(`SYS · Gyro bias [dps]: ${attitude.bias.map(v=>v.toFixed(3)).join(', ')}`);}catch(error){$('calibrationStatus').textContent=error.message;}calibration=null;}
+    if(calibration.length>=30){try{
+      attitude.bias=settings.measured(calibration);attitude.reset();history=[];
+      measuredOverBle=bleConnected;
+      if (bleConnected) settings.status('Measurement ready. Reconnect this board by USB to save it.');
+      $('calibrationStatus').textContent=bleConnected?'Gyro bias measured via BLE.':'Gyro bias compensated; ready to save to the board.';
+      log(`SYS · Gyro bias [dps]: ${attitude.bias.map(v=>v.toFixed(3)).join(', ')}`);
+    }catch(error){$('calibrationStatus').textContent=error.message;}calibration=null;}
   }
   showSample(sample,angles);updateControls();
 }
@@ -139,7 +187,51 @@ $('connect').addEventListener('click',async()=>{
   catch(error){if(link.port)await link.disconnect().catch(()=>{});connected=false;messageNotice(error.name==='NotFoundError'?'No port selected. Click Connect USB / UART to select the ESP32-C3 or USB-UART adapter.':`Could not connect: ${error.message} · Close any terminals using the port and try again.`,'error');}
   finally{connecting=false;updateControls();}
 });
-$('stream').addEventListener('click',()=>{if(!connected)return;const op=streaming?stop():begin();op.catch(error=>messageNotice(error.message,'error'));});
+function endBle(message) {
+  if (measuredOverBle) bleMeasurement=settings.candidate();
+  measuredOverBle=false;
+  ble.disconnect();
+  bleConnected=false;streaming=false;bleBusy=false;
+  clearSession();settings.disconnect();clearValues();
+  messageNotice(message);updateControls();
+}
+async function streamBle(enabled) {
+  if (bleBusy)return;
+  bleBusy=true;updateControls();
+  try {
+    await ble.stream(enabled);
+    if (!bleConnected)return;
+    clearData();
+    streaming=enabled;
+    pendingStart=enabled?performance.now():0;
+  } catch(error) {messageNotice(error.message,'error');}
+  finally {bleBusy=false;updateControls();}
+}
+$('connectBle').addEventListener('click',async()=>{
+  if (bleConnected){endBle('BLE disconnected.');return;}
+  if (demo)endDemo();
+  bleBusy=true;updateControls();
+  try {
+    await ble.connect();
+    clearSession();clearValues();recoveryMode=false;bleConnected=true;
+    settings.status('BLE measurement session. Connect via USB to read or save device settings.');
+    messageNotice('BLE IMU connected. Use USB to save settings or test motors.');
+  } catch(error){messageNotice(error.message,'error');}
+  finally {bleBusy=false;updateControls();}
+  if (bleConnected) await streamBle(true);
+});
+$('useBleMeasurement').addEventListener('click',()=>{
+  const draft=bleMeasurement;
+  $('mount').value=String(draft.turns*90);$('flipped').checked=draft.flipped;
+  settings.draft=draft;bleMeasurement=null;mountChanged();
+  attitude.bias=draft.bias.map(value=>value/1000);
+  settings.status('BLE measurement loaded for review. Save & reboot applies it to the connected board.');
+  updateControls();
+});
+$('stream').addEventListener('click',()=>{
+  if (bleConnected){void streamBle(!streaming);return;}
+  if(!connected)return;const op=streaming?stop():begin();op.catch(error=>messageNotice(error.message,'error'));
+});
 $('demo').addEventListener('click',()=>{
   if(demo){endDemo();return;}clearSession();clearValues();demo=true;demoN=0;demoStart=performance.now();
   messageNotice('Demo · Simulated IMU data. No device commands.','demo');
@@ -157,7 +249,7 @@ $('demo').addEventListener('click',()=>{
 });
 $('zero').addEventListener('click',()=>{attitude.zero();history=[];if(lastSample)showSample(lastSample,euler(attitude.display));log('SYS · Current attitude set as the 0° reference.');});
 $('calibrate').addEventListener('click',()=>{calibration=[];$('calibrationStatus').textContent='Keep the board still… 0/30 samples';updateControls();});
-function mountChanged(){settings.edited();attitude.setMount(Number($('mount').value),$('flipped').checked);history=[];log('SYS · IMU mounting orientation changed; attitude reference reset.');}
+function mountChanged(){settings.edited();attitude.setMount(Number($('mount').value),$('flipped').checked);history=[];updatePose();log('SYS · IMU mounting orientation changed; attitude reference reset.');}
 $('mount').addEventListener('change',mountChanged);$('flipped').addEventListener('change',mountChanged);
 for(const button of document.querySelectorAll('[data-view]'))button.addEventListener('click',()=>{view?.setView(button.dataset.view);document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('selected',b===button));});
 $('clear').addEventListener('click',()=>serialLog.clear());
@@ -202,7 +294,7 @@ function frame(now){
     const recent=history.filter(x=>now-x.at<2000),rate=recent.length>1?(recent.length-1)/((recent.at(-1).at-recent[0].at)/1000):0;
     const fresh=lastSampleAt>0&&now-lastSampleAt<1500;
     $('rate').innerHTML=`${fresh&&(streaming||demo)?Math.min(99,rate).toFixed(1):'—'}<small>Hz</small>`;
-    $('sampleState').textContent=demo?'Demo':!connected?'Disconnected':!streaming?'Stopped':fresh?'Receiving':'Waiting for data';
+    $('sampleState').textContent=demo?'Demo':!(connected||bleConnected)?'Disconnected':!streaming?'Stopped':fresh?'Receiving':'Waiting for data';
     if($('historyPanel').open)chart($('attitudeChart'),history,'angles',{range:180,labels:true,now});
     if(connected&&streaming&&!fresh&&((lastSampleAt&&now-lastSampleAt>1800)||(pendingStart&&now-pendingStart>2500))){calibration=null;messageNotice('No new IMU samples received. Check the Flight firmware, cable and board power; click Stop streaming, then Start streaming to retry.','error');}
     lastChart=now;updateControls();

@@ -148,7 +148,7 @@ Chỉ một chương trình được mở cổng tại một thời điểm. Fir
 - `dist/serial.js`: Web Serial, lifecycle và lệnh `i`/`q`.
 - `dist/drone.js`: mô hình 3D vẽ bằng Canvas 2D, góc nhìn/zoom và hệ tọa độ.
 - `dist/app.js`, `charts.js`: UI và đồ thị 30 giây; buffer/log giới hạn dung lượng.
-- Không có thư viện 3D, font ngoài hoặc CDN; CSS framework được lưu local. Tổng `dist/` có giới hạn 160 KiB trong CI, gồm Bootstrap subset và component dùng chung.
+- Không có thư viện 3D, font ngoài hoặc CDN; CSS framework được lưu local. Tổng `dist/` có giới hạn 176 KiB trong CI, gồm Bootstrap subset, client BLE IMU và minh họa tư thế.
 - Canvas chỉ vẽ khi tư thế/góc nhìn/kích thước thay đổi; đồ thị chỉ vẽ khi mở.
 - `.github/workflows/pages.yml`: tests trên PR, tests + deploy khi push `main`.
 
@@ -228,6 +228,19 @@ Không chạy công cụ serial khác đồng thời với web.
 Hướng dẫn đầy đủ nằm tại `docs/FIRMWARE_UPDATE.md`, `docs/ERROR_CODES.md` và
 `docs/ERROR_REPORTING.md` của repo firmware. Việc import/restore raw NVS tự động
 chưa được triển khai; cập nhật bình thường giữ nguyên NVS nên không cần restore.
+
+## Đo IMU qua BLE
+
+Trên Flight có BLE IMU, chọn **Connect BLE → DroneBLE** trong Chrome trên HTTPS
+hoặc localhost. Mở **Parameters → IMU calib**, đặt drone nằm ngang, mặt trên
+hướng lên. Khung hướng dẫn chuyển xanh khi 10 mẫu liên tiếp ổn định và góc
+nghiêng sau hiệu chỉnh hướng lắp dưới 8°. Đây là kiểm tra tư thế theo trọng lực.
+Chiều hướng mũi khi xoay quanh trục thẳng đứng vẫn cần đối chiếu bằng mắt.
+
+Chọn **Calibrate gyro**, giữ drone đứng yên để lấy đủ 30 mẫu. Để lưu kết quả
+vào board, giữ nguyên tab, ngắt BLE, nối lại đúng board qua USB, rồi chọn
+**Use BLE measurement → Save & reboot**. Các thao tác ghi NVS, nạp firmware và
+motor test dùng USB.
 
 ## Motor bench test
 

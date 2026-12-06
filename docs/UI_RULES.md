@@ -29,7 +29,8 @@ Nguồn chính thức:
 | `dist/flash-ui.js` | Explorer vùng flash và chuyển thao tác vào updater |
 | `dist/maintenance.js` | State/API updater và backup; không chứa layout CSS |
 
-Tổng `dist/` có budget **160 KiB** chưa nén. Budget cũ 96 KiB tăng để chứa bản Bootstrap
+Tổng `dist/` có budget **176 KiB** chưa nén cho client BLE IMU và minh họa tư thế cục bộ.
+Budget cũ 96 KiB tăng để chứa bản Bootstrap
 subset khoảng 33 KiB, component dùng chung và cây flash. Không có dependency runtime
 qua mạng; không dùng icon font, ảnh trang trí hoặc Bootstrap JS bundle.
 

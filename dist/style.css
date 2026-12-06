@@ -45,6 +45,11 @@ p { line-height: 1.6; }
 .notice { padding: 10px 14px; border: 1px solid var(--ui-border); border-radius: 6px; background: #edf1f7; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .notice.error { color: #862b30; background: #fff1ef; border-color: #efc9c5; }
 .notice.demo { color: #78511b; background: #fff8e9; border-color: #ead5aa; }
+.readiness { margin-bottom: var(--ui-space-2); color: #644107; background: #fff6d9; border-color: #e4bc58; }
+.readiness strong { display: block; font-size: 14px; }
+.readiness ul { display: flex; flex-wrap: wrap; gap: var(--ui-space-1) var(--ui-space-3); list-style: none; margin: 6px 0 0; padding: 0; }
+.readiness small { color: #644107; font-size: 11px; }
+.readiness li[data-state="Verified"] small { color: #186035; font-weight: 700; }
 .page-tabs { gap: 4px; margin: 20px 0; padding-bottom: 12px; border-bottom: 1px solid var(--ui-border); }
 .nav-link { transition: none; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 550; color: var(--ui-muted); min-height: 40px; }
 /* Every selected state owns both colors, including hover and keyboard focus. */
@@ -105,6 +110,14 @@ input[type="file"] { min-width: 0; max-width: 100%; }
 .check-label { display: flex; gap: 10px; align-items: flex-start; font-size: 12px; padding: 10px 0; line-height: 1.7; }
 .check-label input { flex-shrink: 0; margin-top: 4px; }
 .calibration-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 24px; }
+.pose-guide { padding: var(--ui-space-3, 12px); border: 2px solid var(--ui-border); border-radius: var(--ui-radius); background: #f8fafc; }
+.pose-guide[data-ready="true"] { border-color: #27804c; background: #eef9f1; }
+.pose-illustrations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; text-align: center; }
+.pose-illustrations figure { margin: 0; }
+.pose-illustrations svg { display: block; width: min(100%, 160px); height: auto; margin: 0 auto 4px; }
+.pose-illustrations figcaption { font-size: 12px; color: var(--ui-muted); }
+#poseStatus { margin: 12px 0 0; font-size: 13px; font-weight: 600; }
+.pose-guide[data-ready="true"] #poseStatus { color: #186035; }
 .bias-readout { margin: 20px 0; padding: 14px; border-radius: 6px; background: #f4f7fb; }
 .bias-readout dt { font-size: 11px; color: var(--ui-muted); font-weight: 500; }
 .bias-readout dd { font-family: var(--ui-mono); font-size: 13px; margin: 7px 0 0; }

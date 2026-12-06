@@ -88,6 +88,20 @@ Roll/pitch/yaw hiện do web tính; yaw tương đối. Không gắn nhãn góc 
 hay heading tuyệt đối do firmware đo. Log không đúng khuôn là log, không là command ACK.
 Bộ chia dòng web giới hạn 2048 ký tự, bỏ dòng tràn đến LF kế tiếp.
 
+### IMU BLE v1
+
+Service `9d23af01-f72c-43a7-a222-39708be4b810`, characteristic thông báo
+`9d23af03-f72c-43a7-a222-39708be4b810`. Frame 20 byte little-endian gồm
+`version:u8, valid:u8, sequence:u32, accel_mg:i16[3], gyro_mdps:i16[3],
+temperature_centi_c:i16`. Phiên bản 1 dùng `valid=1` cho mẫu hợp lệ, `valid=0`
+khi IMU không đọc được. Gyro bão hòa ở giới hạn i16 để ưu tiên độ phân giải khi
+đo bias. Mẫu dùng trục chip thô. Dịch vụ này không truyền từ kế.
+
+Flight lấy mẫu tối đa 10 Hz khi có đăng ký và tác vụ chẩn đoán rảnh. Mẫu
+BLE được bỏ qua khi USB đang stream, motor test hoặc PID preview đang chạy.
+Ngắt kết nối xóa đăng ký. Đo BLE chỉ tạo bản nháp trên web. Ghi profile và
+reboot tiếp tục theo DATA1 qua USB.
+
 ## 3. Vùng settings và quyền ghi
 
 | Vùng logic | Nơi giữ | Quyền của web/config import |

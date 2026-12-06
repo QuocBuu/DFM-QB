@@ -90,10 +90,27 @@ export class Attitude {
 }
 export function gyroBias(samples) {
   if (samples.length < 30) throw new Error('At least 30 samples are required.');
+  const mean = stillGyroMean(samples);
+  if (!mean) throw new Error('The board is moving. Keep it still and try again.');
+  return mean;
+}
+
+export function calibrationPose(samples,mount) {
+  const recent = samples.slice(-10);
+  const level = sample => {
+    const accel = rotate(mount,sample.accel);
+    return accel[2] > Math.hypot(...accel)*Math.cos(8*Math.PI/180);
+  };
+  if (recent.length && !level(recent.at(-1))) return 'tilted';
+  if (recent.length < 10 || !recent.every(level) ||
+    recent.some((sample,i)=>i>0 && sample.n !== ((recent[i-1].n+1)>>>0))) return 'hold';
+  return stillGyroMean(recent) ? 'ready' : 'moving';
+}
+
+function stillGyroMean(samples) {
   const mean = [0,1,2].map(i => samples.reduce((s,v) => s+v.gyro[i],0)/samples.length);
   const gyroDeviation = [0,1,2].map(i => Math.sqrt(samples.reduce((s,v) => s+(v.gyro[i]-mean[i])**2,0)/samples.length));
   const accelMean = [0,1,2].map(i => samples.reduce((s,v) => s+v.accel[i],0)/samples.length);
   const movement = samples.some(s => Math.abs(Math.hypot(...s.accel)-1)>0.15 || Math.hypot(...s.accel.map((v,i)=>v-accelMean[i]))>0.08);
-  if (movement || gyroDeviation.some(v=>v>0.35) || Math.hypot(...mean)>8) throw new Error('The board is moving. Keep it still and try again.');
-  return mean;
+  return movement || gyroDeviation.some(v=>v>0.35) || Math.hypot(...mean)>8 ? null : mean;
 }

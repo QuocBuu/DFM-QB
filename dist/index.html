@@ -14,8 +14,17 @@
 <main class="app-shell">
   <header class="app-header">
     <div class="brand"><img class="brand-icon" src="./icon.svg" alt="QB" width="42" height="42"><div><h1>Mini drone</h1><p>ESP32-C3 <span class="separator">/</span> Device console</p></div></div>
-    <div class="actions"><span id="connectionBadge" class="status">DISCONNECTED</span><button id="demo" class="btn btn-secondary">Try demo</button><button id="connect" class="btn btn-primary">Connect USB / UART</button></div>
+    <div class="actions"><span id="connectionBadge" class="status">DISCONNECTED</span><button id="demo" class="btn btn-secondary">Try demo</button><button id="connectBle" class="btn btn-secondary">Connect BLE</button><button id="connect" class="btn btn-primary">Connect USB / UART</button></div>
   </header>
+  <section id="flightReadiness" class="notice readiness" aria-label="Flight readiness">
+    <div role="status"><strong>Not ready to fly</strong><span id="readinessText">0/4 setup checks · Connect to Flight.</span></div>
+    <ul aria-label="Setup checks">
+      <li>Flight link <small>Pending</small></li>
+      <li>Live IMU <small>Pending</small></li>
+      <li>Active gyro profile <small>Pending</small></li>
+      <li>Motor layout <small>Pending</small></li>
+    </ul>
+  </section>
   <div id="notice" class="notice" role="status">Connect the board via USB / UART to begin.</div>
   <nav id="mainTabs" class="nav nav-pills page-tabs" role="tablist" aria-label="Device pages">
     <button id="tab-monitor" class="nav-link active" role="tab" aria-controls="panel-monitor" aria-selected="true" tabindex="0" data-icon="monitor">Monitor</button>
@@ -62,10 +71,38 @@
       <div class="card-body">
         <p class="muted">Frame axes: X forward, Y left, Z up. Match the IMU mounting orientation to the nose of the drone.</p>
         <div class="settings-fields"><label for="mount" class="form-label">Mount rotation<select id="mount" class="form-select"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label><label class="check-label"><input id="flipped" class="form-check-input" type="checkbox"> Mounted upside down</label></div>
+        <section id="poseGuide" class="pose-guide" aria-label="Gyro measurement position">
+          <div class="pose-illustrations">
+            <figure>
+              <svg viewBox="0 0 160 84" aria-hidden="true">
+                <path d="M47 25 113 65M113 25 47 65" stroke="#667892" stroke-width="6"/>
+                <g fill="#e4ebf7" stroke="#667892" stroke-width="2">
+                  <circle cx="47" cy="25" r="11"/><circle cx="113" cy="25" r="11"/>
+                  <circle cx="47" cy="65" r="11"/><circle cx="113" cy="65" r="11"/>
+                </g>
+                <rect x="70" y="30" width="20" height="30" rx="5" fill="#253652"/>
+                <path d="M80 51V9m-6 6 6-6 6 6" fill="none" stroke="#3659ab" stroke-width="3"/>
+                <text x="91" y="15" fill="#253652" font-size="11">Nose</text>
+              </svg>
+              <figcaption>Top view · identify the nose</figcaption>
+            </figure>
+            <figure>
+              <svg viewBox="0 0 160 84" aria-hidden="true">
+                <path d="M12 66h136" stroke="#667892" stroke-width="2"/>
+                <path d="M38 46h84M48 51v15m64-15v15" fill="none" stroke="#667892" stroke-width="4"/>
+                <rect x="62" y="37" width="36" height="16" rx="4" fill="#253652"/>
+                <path d="M80 34V10m-6 6 6-6 6 6" fill="none" stroke="#3659ab" stroke-width="3"/>
+                <text x="91" y="17" fill="#253652" font-size="11">Up</text>
+              </svg>
+              <figcaption>Side view · lay flat, top up</figcaption>
+            </figure>
+          </div>
+          <p id="poseStatus" role="status">Connect via BLE or USB / UART to check the pose.</p>
+        </section>
         <div class="calibration-row"><button id="calibrate" class="btn btn-secondary" disabled>Calibrate gyro</button><span id="calibrationStatus" class="muted">Keep still for 3 seconds.</span></div>
         <dl class="bias-readout"><dt>Bias X / Y / Z</dt><dd id="profileBias">Not measured</dd></dl>
         <p id="profileStatus" class="inline-result" role="status">No board connected.</p>
-        <div class="actions"><button id="saveProfile" class="btn btn-primary" disabled>Save & reboot</button><button id="loadProfile" class="btn btn-secondary" data-icon="refresh" disabled>Reload</button><button id="applyProfile" class="btn btn-secondary" disabled>Apply reboot</button><button id="infoImu" class="btn btn-secondary" data-icon="terminal" disabled>Inspect</button></div>
+        <div class="actions"><button id="useBleMeasurement" class="btn btn-secondary" type="button" hidden>Use BLE measurement</button><button id="saveProfile" class="btn btn-primary" disabled>Save & reboot</button><button id="loadProfile" class="btn btn-secondary" data-icon="refresh" disabled>Reload</button><button id="applyProfile" class="btn btn-secondary" disabled>Apply reboot</button><button id="infoImu" class="btn btn-secondary" data-icon="terminal" disabled>Inspect</button></div>
       </div>
     </section>
     <details class="help"><summary>Calibration & backup notes</summary><p>X forward, Y left, Z up. Save writes the draft, reboots and verifies active settings. Zero attitude only affects this session. JSON export reads saved parameters, excludes browser drafts and Wi-Fi credentials.</p></details>
